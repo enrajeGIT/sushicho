@@ -1,0 +1,55 @@
+寿司帖 (Sushichō) — Carnet de sushi · V1
+==========================================
+
+CE QUE FAIT L'APP
+-----------------
+• Onglet VISITES : vos restaurants, et pour chacun les visites avec
+  les neta cochés, photos, note sur 5 et commentaire.
+• Onglet COLLECTION : la vue inversée — les 49 neta de l'encyclopédie,
+  avec pour chacun le nombre de dégustations et les restaurants où
+  vous l'avez mangé. Barre de progression "X / 49 goûtés".
+• Bouton + : nouvelle visite (checklist par catégorie avec recherche,
+  photos compressées automatiquement, note, commentaire).
+• En haut à droite : Exporter / Importer la sauvegarde complète
+  (visites + photos) en un fichier JSON.
+
+METTRE L'APP SUR VOTRE TÉLÉPHONE
+--------------------------------
+L'app doit être servie en https pour fonctionner pleinement (mode
+hors ligne, écran d'accueil). Le plus simple :
+  1. Déposez ce dossier sur Netlify (netlify.com → "Drop") ou
+     GitHub Pages. Aucune configuration.
+  2. Ouvrez l'adresse sur votre iPhone dans Safari.
+  3. Partager → "Sur l'écran d'accueil". L'app s'ouvre alors en
+     plein écran, comme une app native, et fonctionne hors ligne.
+
+IMPORTANT — VOS DONNÉES
+-----------------------
+Tout est stocké DANS le navigateur de l'appareil (IndexedDB).
+Rien ne part sur internet. En contrepartie : pensez à Exporter
+régulièrement votre sauvegarde (un fichier .json téléchargé), et
+gardez-la en lieu sûr. C'est aussi le pont entre appareils :
+exportez sur l'un, importez sur l'autre (fusion sans doublon).
+
+ARCHITECTURE (préparée pour le multi-utilisateurs)
+--------------------------------------------------
+  index.html      interface et styles
+  app.js          logique des écrans — ne touche jamais au stockage
+  repository.js   LA couche à réécrire le jour du passage serveur
+                  (Supabase, API...) ; le reste ne bouge pas
+  data.js         référentiel partagé des 49 neta (le même fichier
+                  que l'encyclopédie — les deux projets restent
+                  synchronisés si vous le mettez à jour)
+  sw.js           cache hors ligne
+  manifest + icônes : installation sur l'écran d'accueil
+
+Déjà en place pour la suite : identifiants UUID, champ userId,
+horodatages createdAt/updatedAt, photos stockées comme des objets
+(le modèle exact d'un futur stockage cloud), export = script de
+migration gratuit.
+
+AJOUTER DES NETA
+----------------
+Même principe que l'encyclopédie : éditez data.js (bloc NETA).
+Les nouveaux neta apparaissent automatiquement dans la checklist
+et la collection.
