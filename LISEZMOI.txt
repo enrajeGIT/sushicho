@@ -5,9 +5,9 @@ CE QUE FAIT L'APP
 -----------------
 • Onglet VISITES : vos restaurants, et pour chacun les visites avec
   les neta cochés, photos, note sur 5 et commentaire.
-• Onglet COLLECTION : la vue inversée — les 49 neta de l'encyclopédie,
+• Onglet COLLECTION : la vue inversée — les 188 neta de l'encyclopédie,
   avec pour chacun le nombre de dégustations et les restaurants où
-  vous l'avez mangé. Barre de progression "X / 49 goûtés".
+  vous l'avez mangé. Barre de progression "X / 188 goûtés".
 • Bouton + : nouvelle visite (checklist par catégorie avec recherche,
   photos compressées automatiquement, note, commentaire).
 • En haut à droite : Exporter / Importer la sauvegarde complète
@@ -37,7 +37,7 @@ ARCHITECTURE (préparée pour le multi-utilisateurs)
   app.js          logique des écrans — ne touche jamais au stockage
   repository.js   LA couche à réécrire le jour du passage serveur
                   (Supabase, API...) ; le reste ne bouge pas
-  data.js         référentiel partagé des 49 neta (le même fichier
+  data.js         référentiel partagé des 188 neta (le même fichier
                   que l'encyclopédie — les deux projets restent
                   synchronisés si vous le mettez à jour)
   sw.js           cache hors ligne

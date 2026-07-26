@@ -1,8 +1,16 @@
 /* ============================================================
-   寿司帖 — logique de l'interface
+   寿司帖 — logique de l'interface (V2)
    L'app ne parle au stockage que via Repository (repository.js).
    Navigation par hash : #/visites, #/restaurant/<nom>, #/visite/<id>,
    #/nouvelle, #/edit/<id>, #/collection, #/neta/<id>
+
+   Nouveauté V2 — saisie en 2 étapes :
+     Étape 1 (au comptoir)  : restaurant + date + coche des neta
+       · recherche collante en haut
+       · section "Vos habitués" (neta les plus cochés)
+       · catégories repliées en accordéons (compteur de cochés)
+       · barre flottante "N cochés · Continuer"
+     Étape 2 (au calme)     : note, photos, commentaire — tout optionnel
    ============================================================ */
 
 (function () {
@@ -105,6 +113,17 @@
       });
     });
     return stats;
+  }
+
+  // Les neta les plus souvent cochés (pour la section "Vos habitués")
+  function frequentNeta(visits, limit) {
+    const freq = {};
+    visits.forEach(v => v.neta.forEach(id => { freq[id] = (freq[id] || 0) + 1; }));
+    return Object.entries(freq)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, limit || 12)
+      .map(([id]) => NETA_BY_ID[id])
+      .filter(Boolean);
   }
 
   /* ================= navigation ================= */
@@ -339,105 +358,37 @@
     view.replaceChildren(...frag);
   }
 
-  /* ================= vue : formulaire (création / édition) ================= */
+  /* ============================================================
+     vue : formulaire en 2 étapes (création / édition)
+     ============================================================ */
 
   async function renderForm(editId) {
     const editing = editId ? await Repository.getVisit(editId) : null;
     const existingPhotos = editing ? await Repository.listPhotos(editing.id) : [];
-    const restaurants = groupByRestaurant(await Repository.listVisits()).map(g => g.name);
+    const allVisits = await Repository.listVisits();
+    const restaurants = groupByRestaurant(allVisits).map(g => g.name);
+    const frequents = frequentNeta(allVisits, 12);
 
-    // état local du formulaire
+    // état local du formulaire — persiste entre les deux étapes
     const state = {
+      step: 1,
       restaurant: editing ? editing.restaurant : "",
       date: editing ? editing.date : new Date().toISOString().slice(0, 10),
       rating: editing ? editing.rating : 0,
       comment: editing ? editing.comment : "",
       neta: new Set(editing ? editing.neta : []),
       newPhotos: [],          // { blob, url }
-      removedPhotoIds: new Set()
+      removedPhotoIds: new Set(),
+      openCats: new Set(),    // accordéons ouverts (mémorisés pendant la saisie)
+      query: ""
     };
 
-    const frag = [
-      backBtn(editing ? "#/visite/" + editing.id : "#/visites", editing ? "Annuler" : "Visites"),
-      h("div", { class: "view-title" }, editing ? "Modifier la visite" : "Nouvelle visite")
-    ];
+    const cancelHash = editing ? "#/visite/" + editing.id : "#/visites";
+    const title = editing ? "Modifier la visite" : "Nouvelle visite";
 
-    // --- restaurant + date ---
-    const restInput = h("input", {
-      type: "text", list: "rest-list", value: state.restaurant,
-      placeholder: "Nom du restaurant", autocomplete: "off",
-      oninput: e => state.restaurant = e.target.value
-    });
-    const dateInput = h("input", {
-      type: "date", value: state.date,
-      oninput: e => state.date = e.target.value
-    });
-    frag.push(
-      h("div", { class: "field" }, h("label", {}, "Restaurant"), restInput,
-        h("datalist", { id: "rest-list" }, restaurants.map(r => h("option", { value: r })))),
-      h("div", { class: "field" }, h("label", {}, "Date"), dateInput));
+    /* ---------- éléments persistants (survivent au changement d'étape) ---------- */
 
-    // --- note ---
-    const ratingWrap = h("div", { class: "rating-input", role: "radiogroup", "aria-label": "Note sur 5" });
-    function paintStars() {
-      [...ratingWrap.children].forEach((b, i) => b.classList.toggle("on", i < state.rating));
-    }
-    for (let i = 1; i <= 5; i++) {
-      ratingWrap.append(h("button", {
-        type: "button", "aria-label": i + " étoile" + (i > 1 ? "s" : ""),
-        onclick: () => { state.rating = (state.rating === i) ? 0 : i; paintStars(); }
-      }, "★"));
-    }
-    paintStars();
-    frag.push(h("div", { class: "field" }, h("label", {}, "Note"), ratingWrap));
-
-    // --- checklist des neta ---
-    const selectedBar = h("div", { class: "selected-bar" });
-    function paintCount() {
-      selectedBar.textContent = state.neta.size + " neta sélectionné" + (state.neta.size > 1 ? "s" : "");
-    }
-    const pickerSections = h("div", {});
-    function buildPicker(filter) {
-      pickerSections.replaceChildren();
-      const q = norm(filter || "");
-      Object.entries(CATEGORIES).forEach(([cat, label]) => {
-        const list = NETA.filter(n => n.cat === cat &&
-          (!q || norm([n.kanji, n.romaji, n.fr, n.en].join(" ")).includes(q)));
-        if (!list.length) return;
-        pickerSections.append(h("div", { class: "picker-cat" }, label));
-        pickerSections.append(h("div", { class: "toggle-wrap" },
-          list.map(n => {
-            const t = h("button", {
-              type: "button",
-              class: "toggle" + (state.neta.has(n.id) ? " on" : ""),
-              "aria-pressed": state.neta.has(n.id),
-              onclick: () => {
-                state.neta.has(n.id) ? state.neta.delete(n.id) : state.neta.add(n.id);
-                t.classList.toggle("on", state.neta.has(n.id));
-                t.setAttribute("aria-pressed", state.neta.has(n.id));
-                paintCount();
-              }
-            }, h("span", { class: "kj" }, n.kanji), n.fr);
-            return t;
-          })));
-      });
-    }
-    const pickerSearch = h("input", {
-      type: "search", placeholder: "Filtrer : uni, thon, mackerel…",
-      oninput: e => buildPicker(e.target.value)
-    });
-    buildPicker("");
-    paintCount();
-    frag.push(
-      h("div", { class: "field" },
-        h("label", {}, "Neta dégustés"),
-        h("div", { class: "neta-picker-search" },
-          h("span", { html: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>' }),
-          pickerSearch),
-        pickerSections,
-        selectedBar));
-
-    // --- photos ---
+    // photos : grille + input fichier créés une seule fois
     const photoGrid = h("div", { class: "photo-input-grid" });
     const fileInput = h("input", { type: "file", accept: "image/*", multiple: "", hidden: "" });
     const addBtn = h("button", { type: "button", class: "add-photo", "aria-label": "Ajouter des photos", onclick: () => fileInput.click() }, "+");
@@ -473,21 +424,10 @@
       refreshPhotoGrid();
     });
     await refreshPhotoGrid();
-    frag.push(h("div", { class: "field" }, h("label", {}, "Photos"), photoGrid, fileInput));
 
-    // --- commentaire ---
-    frag.push(h("div", { class: "field" },
-      h("label", {}, "Commentaire"),
-      h("textarea", {
-        placeholder: "Ambiance, chef, pièces marquantes, prix…",
-        oninput: e => state.comment = e.target.value
-      }, state.comment)));
+    /* ---------- enregistrement (depuis l'étape 2) ---------- */
 
-    // --- enregistrer ---
-    const saveBtn = h("button", { class: "btn primary-shu" }, editing ? "Enregistrer" : "Ajouter la visite");
-    saveBtn.addEventListener("click", async () => {
-      if (!state.restaurant.trim()) { showToast("Indiquez le nom du restaurant"); restInput.focus(); return; }
-      if (!state.date) { showToast("Indiquez la date"); dateInput.focus(); return; }
+    async function save(saveBtn) {
       saveBtn.disabled = true;
       try {
         const payload = {
@@ -506,10 +446,254 @@
         showToast("Erreur : " + err.message);
         saveBtn.disabled = false;
       }
-    });
-    frag.push(h("div", { class: "form-actions" }, saveBtn));
+    }
 
-    view.replaceChildren(...frag);
+    /* ================= ÉTAPE 1 — au comptoir ================= */
+
+    function buildStep1() {
+      const frag = [
+        backBtn(cancelHash, editing ? "Annuler" : "Visites"),
+        h("div", { class: "view-title" }, title),
+        h("div", { class: "view-sub" }, "Étape 1 / 2 · Au comptoir")
+      ];
+
+      // --- restaurant + date, compacts côte à côte ---
+      const restInput = h("input", {
+        type: "text", list: "rest-list", value: state.restaurant,
+        placeholder: "Nom du restaurant", autocomplete: "off",
+        oninput: e => state.restaurant = e.target.value
+      });
+      const dateInput = h("input", {
+        type: "date", value: state.date,
+        oninput: e => state.date = e.target.value
+      });
+      frag.push(h("div", { class: "field-row" },
+        h("div", { class: "field" }, h("label", {}, "Restaurant"), restInput,
+          h("datalist", { id: "rest-list" }, restaurants.map(r => h("option", { value: r })))),
+        h("div", { class: "field" }, h("label", {}, "Date"), dateInput)));
+
+      // --- barre flottante (créée d'abord pour être mise à jour par les toggles) ---
+      const pickedCount = h("span", { class: "n" }, "0");
+      const pickedKjs = h("span", { class: "kjs" }, "");
+      const continueBtn = h("button", { class: "btn primary-shu", type: "button" }, "Continuer");
+      continueBtn.addEventListener("click", () => {
+        if (!state.restaurant.trim()) {
+          showToast("Indiquez le nom du restaurant");
+          restInput.focus();
+          restInput.scrollIntoView({ block: "center" });
+          return;
+        }
+        state.step = 2;
+        renderStep();
+      });
+      const floatBar = h("div", { class: "float-bar" },
+        h("div", { class: "inner" },
+          h("div", { class: "picked" }, pickedCount, pickedKjs),
+          continueBtn));
+
+      // badges de compteur par catégorie (mis à jour à chaque coche)
+      const catBadges = {};
+
+      function countInCat(cat) {
+        let c = 0;
+        state.neta.forEach(id => { if (NETA_BY_ID[id] && NETA_BY_ID[id].cat === cat) c++; });
+        return c;
+      }
+
+      function repaint() {
+        pickedCount.textContent = String(state.neta.size);
+        const kjs = [...state.neta].slice(-6).map(id => NETA_BY_ID[id] ? NETA_BY_ID[id].kanji : "");
+        pickedKjs.textContent = kjs.join(" ");
+        continueBtn.textContent = state.neta.size ? "Continuer" : "Continuer sans neta";
+        Object.entries(catBadges).forEach(([cat, badge]) => {
+          const c = countInCat(cat);
+          badge.textContent = c ? String(c) : "";
+        });
+      }
+
+      // --- fabrique un bouton-toggle pour un neta ---
+      function makeToggle(n) {
+        const t = h("button", {
+          type: "button",
+          class: "toggle" + (state.neta.has(n.id) ? " on" : ""),
+          "aria-pressed": String(state.neta.has(n.id)),
+          onclick: () => {
+            state.neta.has(n.id) ? state.neta.delete(n.id) : state.neta.add(n.id);
+            const on = state.neta.has(n.id);
+            // synchronise TOUTES les instances de ce neta (habitués + catégorie)
+            pickerZone.querySelectorAll('[data-neta="' + n.id + '"]').forEach(b => {
+              b.classList.toggle("on", on);
+              b.setAttribute("aria-pressed", String(on));
+            });
+            repaint();
+          },
+          "data-neta": n.id
+        }, h("span", { class: "kj" }, n.kanji), n.fr);
+        return t;
+      }
+
+      // --- recherche collante ---
+      const searchInput = h("input", {
+        type: "search", placeholder: "Filtrer : uni, thon, mackerel…",
+        value: state.query,
+        oninput: e => { state.query = e.target.value; buildPickerZone(); }
+      });
+      frag.push(h("div", { class: "picker-search-sticky" },
+        h("div", { class: "box" },
+          h("span", { html: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/></svg>' }),
+          searchInput)));
+
+      // --- zone du picker (habitués + accordéons OU résultats de recherche) ---
+      const pickerZone = h("div", {});
+      frag.push(pickerZone);
+
+      function buildPickerZone() {
+        pickerZone.replaceChildren();
+        Object.keys(catBadges).forEach(k => delete catBadges[k]);
+        const q = norm(state.query.trim());
+
+        if (q) {
+          // recherche active : sections ouvertes, uniquement les résultats
+          let found = 0;
+          Object.entries(CATEGORIES).forEach(([cat, label]) => {
+            const list = NETA.filter(n => n.cat === cat &&
+              norm([n.kanji, n.romaji, n.fr, n.en].join(" ")).includes(q));
+            if (!list.length) return;
+            found += list.length;
+            pickerZone.append(h("div", { class: "picker-cat" }, label));
+            pickerZone.append(h("div", { class: "toggle-wrap" }, list.map(makeToggle)));
+          });
+          if (!found) {
+            pickerZone.append(h("div", { class: "empty" },
+              h("span", { class: "kanji" }, "空"),
+              h("p", {}, "Aucun neta ne correspond. Essayez un autre nom (japonais, français ou anglais).")));
+          }
+        } else {
+          // vos habitués (issus de l'historique)
+          if (frequents.length) {
+            pickerZone.append(h("div", { class: "recents-label" }, "★ Vos habitués"));
+            pickerZone.append(h("div", { class: "toggle-wrap", style: "margin-bottom:6px" },
+              frequents.map(makeToggle)));
+          }
+
+          // catégories repliées en accordéons
+          Object.entries(CATEGORIES).forEach(([cat, label]) => {
+            const list = NETA.filter(n => n.cat === cat);
+            if (!list.length) return;
+
+            const badge = h("span", { class: "acc-badge" });
+            catBadges[cat] = badge;
+
+            const details = h("details", { class: "acc" },
+              h("summary", {},
+                h("span", { class: "cat-name" }, label),
+                badge,
+                h("span", { class: "cat-total" }, String(list.length)),
+                h("span", { html: '<svg class="chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>' })),
+              h("div", { class: "acc-body" },
+                h("div", { class: "toggle-wrap" }, list.map(makeToggle))));
+
+            if (state.openCats.has(cat)) details.setAttribute("open", "");
+            details.addEventListener("toggle", () => {
+              details.open ? state.openCats.add(cat) : state.openCats.delete(cat);
+            });
+            pickerZone.append(details);
+          });
+        }
+        repaint();
+      }
+
+      buildPickerZone();
+      frag.push(floatBar);
+      return frag;
+    }
+
+    /* ================= ÉTAPE 2 — au calme ================= */
+
+    function buildStep2() {
+      const frag = [
+        h("div", { class: "back-row step-back" },
+          h("button", {
+            class: "back-btn", onclick: () => { state.step = 1; renderStep(); }
+          },
+            h("span", { html: '<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>' }),
+            "Retour aux neta")),
+        h("div", { class: "view-title" }, title),
+        h("div", { class: "view-sub" }, "Étape 2 / 2 · Détails (tout est optionnel)"),
+        h("div", { class: "detail-head" },
+          h("div", { class: "rest" }, state.restaurant),
+          h("div", { class: "when" }, fmtDate(state.date)))
+      ];
+
+      // --- récapitulatif des neta cochés (retirables d'un tap) ---
+      const recap = h("div", { class: "recap-chips" });
+      function paintRecap() {
+        recap.replaceChildren();
+        if (!state.neta.size) {
+          recap.append(h("span", { class: "card-meta" }, "Aucun neta coché — vous pourrez compléter plus tard."));
+          return;
+        }
+        [...state.neta].forEach(id => {
+          const n = NETA_BY_ID[id];
+          if (!n) return;
+          recap.append(h("span", { class: "rc" },
+            h("span", { class: "kj" }, n.kanji), n.fr,
+            h("button", {
+              type: "button", class: "x", "aria-label": "Retirer " + n.fr,
+              onclick: () => { state.neta.delete(id); paintRecap(); }
+            }, "✕")));
+        });
+      }
+      paintRecap();
+      frag.push(h("div", { class: "field" },
+        h("label", {}, "Neta dégustés (" + state.neta.size + ")"),
+        recap,
+        h("button", {
+          type: "button", class: "btn ghost small",
+          onclick: () => { state.step = 1; renderStep(); }
+        }, "Modifier la sélection")));
+
+      // --- note ---
+      const ratingWrap = h("div", { class: "rating-input", role: "radiogroup", "aria-label": "Note sur 5" });
+      function paintStars() {
+        [...ratingWrap.children].forEach((b, i) => b.classList.toggle("on", i < state.rating));
+      }
+      for (let i = 1; i <= 5; i++) {
+        ratingWrap.append(h("button", {
+          type: "button", "aria-label": i + " étoile" + (i > 1 ? "s" : ""),
+          onclick: () => { state.rating = (state.rating === i) ? 0 : i; paintStars(); }
+        }, "★"));
+      }
+      paintStars();
+      frag.push(h("div", { class: "field" }, h("label", {}, "Note"), ratingWrap));
+
+      // --- photos (éléments persistants) ---
+      frag.push(h("div", { class: "field" }, h("label", {}, "Photos"), photoGrid, fileInput));
+
+      // --- commentaire ---
+      frag.push(h("div", { class: "field" },
+        h("label", {}, "Commentaire"),
+        h("textarea", {
+          placeholder: "Ambiance, chef, pièces marquantes, prix…",
+          oninput: e => state.comment = e.target.value
+        }, state.comment)));
+
+      // --- enregistrer ---
+      const saveBtn = h("button", { class: "btn primary-shu" }, editing ? "Enregistrer" : "Ajouter la visite");
+      saveBtn.addEventListener("click", () => save(saveBtn));
+      frag.push(h("div", { class: "form-actions" }, saveBtn));
+
+      return frag;
+    }
+
+    /* ---------- bascule d'étape ---------- */
+
+    function renderStep() {
+      window.scrollTo(0, 0);
+      view.replaceChildren(...(state.step === 1 ? buildStep1() : buildStep2()));
+    }
+
+    renderStep();
   }
 
   /* ================= export / import ================= */

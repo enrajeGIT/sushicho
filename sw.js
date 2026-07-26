@@ -1,6 +1,6 @@
 /* Service worker : cache de l'app pour un usage hors ligne au comptoir */
-const CACHE = "sushicho-v1";
-const ASSETS = ["./", "./index.html", "./app.js", "./repository.js", "./data.js", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
+const CACHE = "sushicho-v4";
+const ASSETS = ["./", "./index.html", "./app.js", "./repository.js", "./data.js", "./manifest.webmanifest", "./icon192.png", "./icon512.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));
